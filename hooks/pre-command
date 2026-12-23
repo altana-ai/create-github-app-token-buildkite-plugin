@@ -21,9 +21,9 @@ function plugin_read_config() {
   # Handle environment variable expansion for values starting with $
   if [[ "$value" =~ ^\$([A-Za-z_][A-Za-z0-9_]*) ]]; then
     local +x env_var="${BASH_REMATCH[1]}"
-    echo "${!env_var}"
+    printf '%s\n' "${!env_var}"
   else
-    echo "$value"
+    printf '%s\n' "$value"
   fi
 }
 
