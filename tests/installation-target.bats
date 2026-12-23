@@ -109,6 +109,43 @@ repo2"
   [ "$(token_request_body)" = "{}" ]
 }
 
+@test "trims the owner" {
+  set_owner " other-owner "
+
+  run bash "$PRE_COMMAND"
+  [ "$status" -eq 0 ]
+  assert_looked_up "users/other-owner"
+
+  : > "$CURL_LOG"
+  set_repositories "other-owner/repo1"
+  run bash "$PRE_COMMAND"
+  [ "$status" -eq 0 ]
+  assert_looked_up "repos/other-owner/repo1"
+}
+
+@test "a blank owner counts as not set" {
+  set_owner " "
+
+  run bash "$PRE_COMMAND"
+
+  [ "$status" -eq 0 ]
+  assert_looked_up "repos/test-owner/test-repo"
+}
+
+@test "leaves none of its state variables to the job" {
+  local name
+  for name in _cgat_repository_names _cgat_target _cgat_target_owner _cgat_lookup_path; do
+    export "$name=preset"
+  done
+  set_repositories "repo1"
+
+  run bash -c 'source "$PRE_COMMAND" >/dev/null 2>&1; compgen -v'
+
+  [ "$status" -eq 0 ]
+  assert_output_contains "GITHUB_TOKEN"
+  refute_output_contains "_cgat_"
+}
+
 @test "accepts owner/repo entries, matching the owner case-insensitively" {
   set_owner "other-owner"
   set_repositories "Other-Owner/repo1, repo2"

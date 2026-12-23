@@ -161,12 +161,18 @@ current_repository() {
   fi
 }
 
+# Function to print a value without its surrounding whitespace
+trim() {
+  local +x value="$1"
+  value="${value#"${value%%[![:space:]]*}"}"
+  printf '%s\n' "${value%"${value##*[![:space:]]}"}"
+}
+
 # Function to print the `repositories` input one trimmed entry per line, from its comma or newline separated form
 list_repositories() {
   local +x repo
   while IFS= read -r repo; do
-    repo="${repo#"${repo%%[![:space:]]*}"}"
-    repo="${repo%"${repo##*[![:space:]]}"}"
+    repo=$(trim "$repo")
     if [[ -n "$repo" ]]; then
       printf '%s\n' "$repo"
     fi
@@ -199,6 +205,7 @@ repository_name() {
 resolve_installation_target() {
   local +x entries entry name lookup_repository current
 
+  owner=$(trim "$owner")
   entries=$(list_repositories)
   _cgat_target_owner="$owner"
   _cgat_repository_names=""
