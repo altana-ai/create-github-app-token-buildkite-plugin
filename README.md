@@ -46,13 +46,19 @@ The GitHub App's private key in PEM format or a reference to an environment vari
 
 #### `owner` (string)
 
-Repository owner. If not specified, defaults to the current repository owner extracted from `BUILDKITE_REPO`.
+Owner of the GitHub App installation. If not specified, defaults to the current repository owner extracted from `BUILDKITE_REPO`.
+
+Set without `repositories`, the token covers every repository of the owner's installation. See [Installation Discovery](#installation-discovery).
 
 Example: `"octocat"`
 
 #### `repositories` (string)
 
-Comma or newline-separated list of repository names to scope the token access. If not specified, the token will have access to all repositories the GitHub App is installed on.
+Comma or newline-separated list of repositories to scope the token access. If not specified, the token will have access to all repositories the GitHub App is installed on.
+
+The first entry is also the repository whose installation is looked up, so the app does not need to be installed on the repository being built. See [Installation Discovery](#installation-discovery).
+
+Entries can be `repo` or `owner/repo`. The owner in an entry must match `owner`, or the current repository owner when `owner` is not set.
 
 Example: `"repo1,repo2"` or:
 
@@ -369,10 +375,30 @@ it rewrites the pipeline.
 
 1. **Environment Variable Expansion**: Resolves environment variable references (e.g., `$GITHUB_APP_ID`) to their actual values
 2. **JWT Generation**: Creates a JSON Web Token (JWT) using your GitHub App ID and private key
-3. **Installation Discovery**: Finds the GitHub App installation for the current repository
+3. **Installation Discovery**: Finds the GitHub App installation for the `owner` and `repositories` inputs, or for the current repository (see [below](#installation-discovery))
 4. **Token Generation**: Uses the JWT to request an installation access token from GitHub's API
 5. **Security Setup**: Adds the token to Buildkite's redactor and exports it as an environment variable
 6. **Cleanup**: Removes the token from the environment after command execution
+
+### Installation Discovery
+
+The installation is looked up the way
+[actions/create-github-app-token](https://github.com/actions/create-github-app-token)
+does it:
+
+| `owner` | `repositories` | Installation looked up | Token covers |
+| ------- | -------------- | ---------------------- | ------------ |
+| not set | not set | the current repository's | every repository of the installation |
+| set | not set | the owner's (user or organization) | every repository of the installation |
+| not set | set | the first repository's, under the current repository owner | the listed repositories |
+| set | set | the first repository's, under `owner` | the listed repositories |
+
+The current repository comes from `BUILDKITE_REPO`, which is read only when
+`owner` is not set.
+
+One difference from the action: with neither input set, the action scopes the
+token to the current repository, while this plugin leaves it unscoped. Set
+`repositories` to narrow it.
 
 ### Retries
 
@@ -461,20 +487,20 @@ The plugin will automatically expand `$GITHUB_APP_ID` to the value of the `GITHU
 - `curl` - Used for GitHub API requests
 - `jq` - Used for JSON parsing
 - `buildkite-agent` - Required for token redaction
-- Repository must have the GitHub App installed
+- The GitHub App must be installed on the repository or owner the token is for
 
 ## Troubleshooting
 
 ### Error: Unable to parse repository from BUILDKITE_REPO
 
-This error occurs when the plugin cannot determine the GitHub repository from the `BUILDKITE_REPO` environment variable. Ensure your repository URL is in one of these formats:
+This error occurs when the plugin cannot determine the GitHub repository from the `BUILDKITE_REPO` environment variable. It is only read when `owner` is not set. Ensure your repository URL is in one of these formats:
 
 - `git@github.com:owner/repo.git`
 - `https://github.com/owner/repo.git`
 
 ### Error: GitHub App is not installed
 
-If you see the error "GitHub App is not installed on owner/repository", the plugin has detected that your GitHub App is not installed on the target repository or organization. Follow the provided instructions:
+If you see the error "GitHub App is not installed on owner/repository" (or "on owner", when only `owner` is set), your GitHub App is not installed on the target the message names. That target follows from `owner` and `repositories` (see [Installation Discovery](#installation-discovery)), so check those first if it is not the one you meant. Otherwise, follow the provided instructions:
 
 1. Go to your GitHub App settings
 2. Click 'Install App' in the left sidebar

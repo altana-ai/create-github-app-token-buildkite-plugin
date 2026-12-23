@@ -16,10 +16,10 @@ configuration:
       description: GitHub App private key (PEM format)
     owner:
       type: string
-      description: Repository owner (defaults to current repository owner)
+      description: Owner of the GitHub App installation (defaults to current repository owner)
     repositories:
       type: string
-      description: Comma or newline-separated list of repositories
+      description: Comma or newline-separated list of repositories, as repo or owner/repo; the first one's installation is used
     skip-token-revoke:
       type: string
       description: Skip token revocation (defaults to false)
