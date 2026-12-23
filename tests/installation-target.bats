@@ -85,16 +85,16 @@ repo2"
 }
 
 @test "mints a token for another repository when the app is not installed on the current one" {
-  export BUILDKITE_REPO="git@github.com:altana-tech/claude-plugins.git"
-  export STUB_NOT_INSTALLED_ON="altana-tech/claude-plugins"
-  set_owner "altana-tech"
-  set_repositories "monorepo"
+  export BUILDKITE_REPO="git@github.com:test-owner/built-repo.git"
+  export STUB_NOT_INSTALLED_ON="test-owner/built-repo"
+  set_owner "test-owner"
+  set_repositories "other-repo"
 
   run bash "$PRE_COMMAND"
 
   [ "$status" -eq 0 ]
-  assert_looked_up "repos/altana-tech/monorepo"
-  [ "$(token_request_body)" = '{"repositories":["monorepo"]}' ]
+  assert_looked_up "repos/test-owner/other-repo"
+  [ "$(token_request_body)" = '{"repositories":["other-repo"]}' ]
 }
 
 @test "blank repositories count as not set" {
