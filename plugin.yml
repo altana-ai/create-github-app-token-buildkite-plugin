@@ -19,7 +19,7 @@ configuration:
       description: Owner of the GitHub App installation (defaults to current repository owner)
     repositories:
       type: string
-      description: Comma or newline-separated list of repositories, as repo or owner/repo; the first one's installation is used
+      description: Comma or newline-separated list of repositories, as repo or owner/repo; the first one's installation is used (defaults to the current repository when owner is not set either)
     skip-token-revoke:
       type: string
       description: Skip token revocation (defaults to false)

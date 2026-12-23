@@ -229,6 +229,8 @@ resolve_installation_target() {
       _cgat_repository_names+="${_cgat_repository_names:+$'\n'}${name}"
     done <<< "$entries"
     lookup_repository="${_cgat_repository_names%%$'\n'*}"
+  else
+    _cgat_repository_names="$lookup_repository"
   fi
 
   _cgat_target="${_cgat_target_owner}/${lookup_repository}"
