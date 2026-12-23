@@ -197,7 +197,7 @@ repository_name() {
       fi
       ;;
   esac
-  echo "${entry#*/}"
+  printf '%s\n' "${entry#*/}"
 }
 
 # Function to resolve the installation to look up, by the rules of actions/create-github-app-token

@@ -157,6 +157,16 @@ repo2"
   [ "$(token_request_body)" = '{"repositories":["repo1","repo2"]}' ]
 }
 
+@test "keeps a repository name that looks like an echo option" {
+  set_repositories "-n"
+
+  run bash "$PRE_COMMAND"
+
+  [ "$status" -eq 0 ]
+  assert_looked_up "repos/test-owner/-n"
+  [ "$(token_request_body)" = '{"repositories":["-n"]}' ]
+}
+
 @test "rejects an entry whose owner differs from the owner input" {
   set_owner "other-owner"
   set_repositories "repo1,third-owner/repo2"
