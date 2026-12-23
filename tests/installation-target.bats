@@ -35,12 +35,12 @@ assert_no_requests() {
   [ -z "$(curl_calls)" ]
 }
 
-@test "neither input: looks up the current repository and leaves the token unscoped" {
+@test "neither input: looks up the current repository and scopes the token to it" {
   run bash "$PRE_COMMAND"
 
   [ "$status" -eq 0 ]
   assert_looked_up "repos/test-owner/test-repo"
-  [ "$(token_request_body)" = "{}" ]
+  [ "$(token_request_body)" = '{"repositories":["test-repo"]}' ]
 }
 
 @test "neither input: reads an https BUILDKITE_REPO" {
@@ -50,6 +50,7 @@ assert_no_requests() {
 
   [ "$status" -eq 0 ]
   assert_looked_up "repos/https-owner/https-repo"
+  [ "$(token_request_body)" = '{"repositories":["https-repo"]}' ]
 }
 
 @test "owner only: looks up the owner and leaves the token unscoped" {
@@ -123,13 +124,15 @@ repo2"
   assert_looked_up "repos/other-owner/repo1"
 }
 
-@test "a blank owner counts as not set" {
+@test "blank inputs count as not set" {
   set_owner " "
+  set_repositories " "
 
   run bash "$PRE_COMMAND"
 
   [ "$status" -eq 0 ]
   assert_looked_up "repos/test-owner/test-repo"
+  [ "$(token_request_body)" = '{"repositories":["test-repo"]}' ]
 }
 
 @test "leaves none of its state variables to the job" {

@@ -54,7 +54,7 @@ Example: `"octocat"`
 
 #### `repositories` (string)
 
-Comma or newline-separated list of repositories to scope the token access. If not specified, the token will have access to all repositories the GitHub App is installed on.
+Comma or newline-separated list of repositories to scope the token access. If not specified, the token covers the current repository, or every repository of the owner's installation when `owner` is set.
 
 The first entry is also the repository whose installation is looked up, so the app does not need to be installed on the repository being built. See [Installation Discovery](#installation-discovery).
 
@@ -388,7 +388,7 @@ does it:
 
 | `owner` | `repositories` | Installation looked up | Token covers |
 | ------- | -------------- | ---------------------- | ------------ |
-| not set | not set | the current repository's | every repository of the installation |
+| not set | not set | the current repository's | the current repository |
 | set | not set | the owner's (user or organization) | every repository of the installation |
 | not set | set | the first repository's, under the current repository owner | the listed repositories |
 | set | set | the first repository's, under `owner` | the listed repositories |
@@ -396,9 +396,17 @@ does it:
 The current repository comes from `BUILDKITE_REPO`, which is read only when
 `owner` is not set.
 
-One difference from the action: with neither input set, the action scopes the
-token to the current repository, while this plugin leaves it unscoped. Set
-`repositories` to narrow it.
+#### Upgrading from v0.8.0 or earlier
+
+With neither input set, those versions gave the token every repository of the
+installation. It now covers only the current repository. A step that uses its
+token on other repositories needs one of these before it upgrades:
+
+- `repositories`, listing every repository it uses
+- `owner` alone, for every repository of the installation, as before
+
+Check steps that list or search an organization with care: with a narrower token
+they return fewer results instead of failing.
 
 ### Retries
 

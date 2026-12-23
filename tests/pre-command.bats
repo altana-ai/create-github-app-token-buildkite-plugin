@@ -173,7 +173,9 @@ repo3"
   [ "$(token_request_body | jq -c '.repositories')" = '["repo1","repo2","repo3"]' ]
 }
 
-@test "omits repositories when none are configured" {
+@test "omits repositories when only owner is configured" {
+  export BUILDKITE_PLUGIN_CREATE_GITHUB_APP_TOKEN_OWNER="test-owner"
+
   run bash "$PRE_COMMAND"
 
   [ "$status" -eq 0 ]
