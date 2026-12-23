@@ -6,7 +6,7 @@ echo "--- :github: Creating GitHub App Token"
 # Hook state is namespaced and cleared first, so a same-named exported variable cannot carry it into the job
 _cgat_state=(_cgat_jwt _cgat_jwt_refresh_at _cgat_status _cgat_body _cgat_failure _cgat_installation_id
   _cgat_access_token _cgat_max_attempts _cgat_max_retry_wait _cgat_connect_timeout _cgat_max_time
-  _cgat_transient_curl_exits)
+  _cgat_transient_curl_exits _cgat_repository_names _cgat_target _cgat_target_owner _cgat_lookup_path)
 unset "${_cgat_state[@]}"
 
 PLUGIN_PREFIX="CREATE_GITHUB_APP_TOKEN"
@@ -21,9 +21,9 @@ function plugin_read_config() {
   # Handle environment variable expansion for values starting with $
   if [[ "$value" =~ ^\$([A-Za-z_][A-Za-z0-9_]*) ]]; then
     local +x env_var="${BASH_REMATCH[1]}"
-    echo "${!env_var}"
+    printf '%s\n' "${!env_var}"
   else
-    echo "$value"
+    printf '%s\n' "$value"
   fi
 }
 
@@ -146,47 +146,93 @@ generate_jwt() {
   echo "${encoded_header}.${encoded_payload}.${signature}"
 }
 
-# Function to get repository owner and name
-get_repo_info() {
-  local +x repo_owner repo_name
-
-  # Use provided owner or extract from BUILDKITE_REPO
-  if [[ -n "$owner" ]]; then
-    repo_owner="$owner"
-    # When owner is specified, we need to determine repo name
-    if [[ -n "${BUILDKITE_REPO:-}" ]]; then
-      if [[ "$BUILDKITE_REPO" =~ git@github\.com:(.+)/(.+)\.git ]]; then
-        repo_name="${BASH_REMATCH[2]}"
-      elif [[ "$BUILDKITE_REPO" =~ https://github\.com/(.+)/(.+)\.git ]]; then
-        repo_name="${BASH_REMATCH[2]}"
-      else
-        echo "❌ Error: Unable to parse repository name from BUILDKITE_REPO: $BUILDKITE_REPO" >&2
-        exit 1
-      fi
-    else
-      echo "❌ Error: BUILDKITE_REPO environment variable not set" >&2
-      exit 1
-    fi
-  else
-    # Auto-detect owner and repo from BUILDKITE_REPO
-    if [[ -n "${BUILDKITE_REPO:-}" ]]; then
-      if [[ "$BUILDKITE_REPO" =~ git@github\.com:(.+)/(.+)\.git ]]; then
-        repo_owner="${BASH_REMATCH[1]}"
-        repo_name="${BASH_REMATCH[2]}"
-      elif [[ "$BUILDKITE_REPO" =~ https://github\.com/(.+)/(.+)\.git ]]; then
-        repo_owner="${BASH_REMATCH[1]}"
-        repo_name="${BASH_REMATCH[2]}"
-      else
-        echo "❌ Error: Unable to parse repository from BUILDKITE_REPO: $BUILDKITE_REPO" >&2
-        exit 1
-      fi
-    else
-      echo "❌ Error: BUILDKITE_REPO environment variable not set" >&2
-      exit 1
-    fi
+# Function to read the repository being built, as "owner name", from BUILDKITE_REPO
+current_repository() {
+  if [[ -z "${BUILDKITE_REPO:-}" ]]; then
+    echo "❌ Error: BUILDKITE_REPO environment variable not set" >&2
+    exit 1
   fi
 
-  echo "$repo_owner $repo_name"
+  if [[ "$BUILDKITE_REPO" =~ git@github\.com:(.+)/(.+)\.git || "$BUILDKITE_REPO" =~ https://github\.com/(.+)/(.+)\.git ]]; then
+    echo "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+  else
+    echo "❌ Error: Unable to parse repository from BUILDKITE_REPO: $BUILDKITE_REPO" >&2
+    exit 1
+  fi
+}
+
+# Function to print a value without its surrounding whitespace
+trim() {
+  local +x value="$1"
+  value="${value#"${value%%[![:space:]]*}"}"
+  printf '%s\n' "${value%"${value##*[![:space:]]}"}"
+}
+
+# Function to print the `repositories` input one trimmed entry per line, from its comma or newline separated form
+list_repositories() {
+  local +x repo
+  while IFS= read -r repo; do
+    repo=$(trim "$repo")
+    if [[ -n "$repo" ]]; then
+      printf '%s\n' "$repo"
+    fi
+  done < <(printf '%s\n' "$repositories" | tr ',' '\n')
+}
+
+# Function to print a `repositories` entry's bare name, rejecting one that belongs to another owner
+repository_name() {
+  local +x entry="$1" expected_owner="$2"
+  local +x entry_owner
+
+  case "$entry" in
+    */*/* | /* | */)
+      echo "❌ Error: Invalid repository '$entry'. Expected 'repository' or 'owner/repository'." >&2
+      exit 1
+      ;;
+    */*)
+      entry_owner="${entry%%/*}"
+      if [[ "$(tr '[:upper:]' '[:lower:]' <<< "$entry_owner")" != "$(tr '[:upper:]' '[:lower:]' <<< "$expected_owner")" ]]; then
+        echo "❌ Error: Repository '$entry' includes owner '$entry_owner', which does not match the resolved owner '$expected_owner'." >&2
+        exit 1
+      fi
+      ;;
+  esac
+  printf '%s\n' "${entry#*/}"
+}
+
+# Function to resolve the installation to look up, by the rules of actions/create-github-app-token
+# _cgat_repository_names gets one name per line, or stays empty for an unscoped token
+resolve_installation_target() {
+  local +x entries entry name lookup_repository current
+
+  owner=$(trim "$owner")
+  entries=$(list_repositories)
+  _cgat_target_owner="$owner"
+  _cgat_repository_names=""
+
+  if [[ -n "$owner" && -z "$entries" ]]; then
+    _cgat_target="$owner"
+    # Despite its name, this endpoint finds organization installations too
+    _cgat_lookup_path="users/${owner}/installation"
+    return
+  fi
+
+  if [[ -z "$owner" ]]; then
+    current=$(current_repository)
+    _cgat_target_owner="${current%% *}"
+    lookup_repository="${current#* }"
+  fi
+
+  if [[ -n "$entries" ]]; then
+    while IFS= read -r entry; do
+      name=$(repository_name "$entry" "$_cgat_target_owner")
+      _cgat_repository_names+="${_cgat_repository_names:+$'\n'}${name}"
+    done <<< "$entries"
+    lookup_repository="${_cgat_repository_names%%$'\n'*}"
+  fi
+
+  _cgat_target="${_cgat_target_owner}/${lookup_repository}"
+  _cgat_lookup_path="repos/${_cgat_target}/installation"
 }
 
 # curl exits worth retrying: DNS, connect, HTTP/2, partial transfer, timeout, TLS handshake, dropped connection
@@ -385,19 +431,15 @@ fail_api_call() {
 
 # Function to look up the installation ID, into _cgat_installation_id
 get_installation_id() {
-  local +x repo_owner="$1"
-  local +x repo_name="$2"
-
-  # Get installation ID for the repository
-  github_api_request GET "${github_api_url}/repos/${repo_owner}/${repo_name}/installation"
+  github_api_request GET "${github_api_url}/${_cgat_lookup_path}"
 
   # Check for 404 - App not installed
   if [[ "$_cgat_status" == "404" ]]; then
-    echo "❌ Error: GitHub App is not installed on ${repo_owner}/${repo_name}" >&2
+    echo "❌ Error: GitHub App is not installed on ${_cgat_target}" >&2
     echo "Please install the GitHub App on this repository or organization:" >&2
     echo "1. Go to your GitHub App settings" >&2
     echo "2. Click 'Install App' in the left sidebar" >&2
-    echo "3. Select the organization/account: ${repo_owner}" >&2
+    echo "3. Select the organization/account: ${_cgat_target_owner}" >&2
     echo "4. Choose to install on selected repositories or all repositories" >&2
     exit 1
   fi
@@ -467,30 +509,14 @@ permission_api_key() {
   echo "$key"
 }
 
-# Function to build repositories array
-#
-# Accepts the comma-separated and the newline-separated (YAML block scalar) forms
-# the README documents, and emits a JSON array, or `null` for "every repository
-# the installation can see".
+# Function to build the repositories JSON array, or `null` for "every repository the installation can see"
 build_repositories_json() {
-  local +x -a repos=()
-  local +x repo
-
-  # `read -ra` would stop at the first newline however IFS is set, so the two
-  # separators are normalised to one and the input is read line by line.
-  while IFS= read -r repo; do
-    # Trim surrounding whitespace.
-    repo="${repo#"${repo%%[![:space:]]*}"}"
-    repo="${repo%"${repo##*[![:space:]]}"}"
-    [[ -n "$repo" ]] && repos+=("$repo")
-  done < <(printf '%s\n' "$repositories" | tr ',' '\n')
-
-  if [[ ${#repos[@]} -eq 0 ]]; then
+  if [[ -z "$_cgat_repository_names" ]]; then
     echo "null"
     return
   fi
 
-  jq -nc '$ARGS.positional' --args "${repos[@]}"
+  jq -Rnc '[inputs]' <<< "$_cgat_repository_names"
 }
 
 # Function to generate installation access token, into _cgat_access_token
@@ -551,13 +577,12 @@ generate_installation_token() {
 echo "🔑 Generating JWT token..."
 ensure_jwt
 
-echo "🔍 Getting repository information..."
-repo_info=$(get_repo_info)
-read -r repo_owner repo_name <<< "$repo_info"
-echo "Repository: $repo_owner/$repo_name"
+echo "🔍 Resolving installation target..."
+resolve_installation_target
+echo "Installation target: $_cgat_target"
 
 echo "🔍 Getting installation ID..."
-get_installation_id "$repo_owner" "$repo_name"
+get_installation_id
 
 # Export installation ID as environment variable
 export GITHUB_APP_INSTALLATION_ID="$_cgat_installation_id"

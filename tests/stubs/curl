@@ -9,6 +9,7 @@
 # lists: the nth request to an endpoint gets the nth entry, and the last entry
 # repeats. An `exit:N` entry fails like a transport error, with curl exit code N;
 # `exit:N:CODE` sends status CODE and part of its body before failing that way.
+# STUB_NOT_INSTALLED_ON names an owner/repo whose installation lookup is a 404.
 # STUB_ERROR_MESSAGE sets the message of every error body.
 set -uo pipefail
 
@@ -72,8 +73,11 @@ case "$url" in
     printf '%s' "${STUB_REVOKE_HTTP_CODE:-204}"
     ;;
   */installation)
-    # GET — installation lookup for the repository.
+    # GET — installation lookup for a repository or an owner.
     http_code=$(pick_code "${STUB_INSTALLATION_HTTP_CODE:-200}")
+    if [[ -n "${STUB_NOT_INSTALLED_ON:-}" && "$url" == */repos/"$STUB_NOT_INSTALLED_ON"/installation ]]; then
+      http_code=404
+    fi
     if [[ "$http_code" == "200" ]]; then
       respond "$http_code" "{\"id\":${STUB_INSTALLATION_ID:-87654321}}"
     else
